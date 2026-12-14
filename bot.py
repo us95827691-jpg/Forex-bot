@@ -1,102 +1,142 @@
-from flask import Flask
-from threading import Thread
-import os, time, requests, yfinance as yf
-from datetime import datetime, timedelta, timezone
+import yfinance as yf
+import pandas as pd
+import time
+import requests
+import os
+import datetime
 
-UTC = timezone(timedelta(hours=5, minutes=30))
-app = Flask('')
-@app.route('/')
-def home(): return "EMA Rejection + MTG Bot Live"
-def run(): app.run(host='0.0.0.0', port=int(os.environ.get("PORT", 10000)))
-Thread(target=run, daemon=True).start()
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+CHAT_ID = os.getenv("CHAT_ID")
 
-# Sirf 4 Pair - Final
-PAIRS = ["EURUSD=X", "AUDCHF=X", "AUDUSD=X", "USDJPY=X"]
-TOKEN = os.getenv("BOT_TOKEN")
-CHAT = os.getenv("CHAT_ID")
+PAIRS = {
+    "EURUSD": "EURUSD=X",
+    "AUDCHF": "AUDCHF=X",
+    "AUDUSD": "AUD=X",
+    "USDJPY": "USDJPY=X",
+}
 
-active_trades = {}
-
-def send(msg):
+def send_msg(text):
     try:
-        requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", data={"chat_id": CHAT, "text": msg}, timeout=15)
-    except: pass
-
-time.sleep(5)
-send(f"✅ EMA 9/15 Rejection + 1 MTG Bot Started\nPairs: EURUSD, AUDCHF, AUDUSD, USDJPY\nTimeframe: 5 Min | Max 1 MTG")
-
-while True:
-    try:
-        for PAIR in PAIRS:
-            df = yf.download(PAIR, period="2d", interval="5m", progress=False, auto_adjust=True)
-            if len(df) < 30: continue
-
-            close = df['Close'].iloc[:,0] if 'DataFrame' in str(type(df['Close'])) else df['Close']
-            open_p = df['Open'].iloc[:,0] if 'DataFrame' in str(type(df['Open'])) else df['Open']
-            high = df['High'].iloc[:,0] if 'DataFrame' in str(type(df['High'])) else df['High']
-            low = df['Low'].iloc[:,0] if 'DataFrame' in str(type(df['Low'])) else df['Low']
-
-            ema9 = float(close.ewm(span=9).mean().iloc[-1])
-            ema15 = float(close.ewm(span=15).mean().iloc[-1])
-            ema50 = float(close.ewm(span=50).mean().iloc[-1])
-
-            last_o = float(open_p.iloc[-1]); last_c = float(close.iloc[-1])
-            last_h = float(high.iloc[-1]); last_l = float(low.iloc[-1])
-            rng = last_h - last_l
-            if rng == 0: continue
-
-            ema_gap = abs(ema9 - ema15) / last_c * 100
-            ema_close = ema_gap < 0.05
-            touched_both = (last_l <= ema9 <= last_h) and (last_l <= ema15 <= last_h)
-
-            upper_wick = last_h - max(last_o, last_c)
-            lower_wick = min(last_o, last_c) - last_l
-            upper_pct = (upper_wick / rng) * 100
-            lower_pct = (lower_wick / rng) * 100
-
-            now = datetime.now(UTC)
-            name = PAIR.replace("=X","")
-
-            # --- MTG CHECK ---
-            if PAIR in active_trades:
-                trade = active_trades[PAIR]
-                if trade["side"] == "SELL" and last_c < trade["entry"]:
-                    send(f"✅ WIN {name} - MTG {trade['mtg']} me WIN ho gaya! Agle signal ka wait karo.")
-                    del active_trades[PAIR]
-                    continue
-                elif trade["side"] == "SELL" and last_c > trade["entry"]:
-                    if trade["mtg"] == 0:
-                        send(f"⚠️ 1st LOSS {name}\nAbhi 1 MTG Lelo SAME SELL Me\nAmount: 2.2x Karo\nTime: {now.strftime('%I:%M %p')} se 5 Min")
-                        active_trades[PAIR] = {"side": "SELL", "entry": last_c, "mtg": 1}
-                    else:
-                        send(f"❌ 2nd LOSS {name} - Is pair ko aaj chhod do, 2 MTG ho gaye.")
-                        del active_trades[PAIR]
-                    continue
-                elif trade["side"] == "BUY" and last_c > trade["entry"]:
-                    send(f"✅ WIN {name} - MTG {trade['mtg']} me WIN ho gaya! Agle signal ka wait karo.")
-                    del active_trades[PAIR]
-                    continue
-                elif trade["side"] == "BUY" and last_c < trade["entry"]:
-                    if trade["mtg"] == 0:
-                        send(f"⚠️ 1st LOSS {name}\nAbhi 1 MTG Lelo SAME BUY Me\nAmount: 2.2x Karo\nTime: {now.strftime('%I:%M %p')} se 5 Min")
-                        active_trades[PAIR] = {"side": "BUY", "entry": last_c, "mtg": 1}
-                    else:
-                        send(f"❌ 2nd LOSS {name} - Is pair ko aaj chhod do, 2 MTG ho gaye.")
-                        del active_trades[PAIR]
-                    continue
-
-            # --- NAYA SIGNAL ---
-            sig = None
-            if ema_close and touched_both and upper_pct > 50 and last_c < last_o and last_c < ema9 and last_c < ema15 and last_c < ema50:
-                sig = "SELL"
-            elif ema_close and touched_both and lower_pct > 50 and last_c > last_o and last_c > ema9 and last_c > ema15 and last_c > ema50:
-                sig = "BUY"
-
-            if sig:
-                exit_t = now + timedelta(minutes=5)
-                send(f"🔥 EMA REJECTION {sig} {name}\n⏰ {now.strftime('%I:%M %p')} se {exit_t.strftime('%I:%M %p')} tak (5 MIN)\n📊 1st Trade Lo - Loss hua to Bot khud MTG bolega")
-                active_trades[PAIR] = {"side": sig, "entry": last_c, "mtg": 0}
-                time.sleep(3)
-        time.sleep(120)
+        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+        requests.post(url, data={"chat_id": CHAT_ID, "text": text}, timeout=10)
     except Exception as e:
-        print(f"Error: {e}"); time.sleep(30)
+        print(f"Telegram error: {e}")
+
+def get_df(symbol):
+    df = yf.download(symbol, period="1d", interval="5m", progress=False, auto_adjust=True)
+    if df.empty:
+        return None
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    return df.dropna()
+
+def check_5min_rejection(df):
+    if len(df) < 30:
+        return None
+    df = df.copy()
+    df['EMA9'] = df['Close'].ewm(span=9, adjust=False).mean()
+    df['EMA15'] = df['Close'].ewm(span=15, adjust=False).mean()
+
+    # Last BAND hui 5-min candle
+    last = df.iloc[-2]
+    ema9 = float(last['EMA9'])
+    ema15 = float(last['EMA15'])
+    o = float(last['Open']); h = float(last['High'])
+    l = float(last['Low']); c = float(last['Close'])
+
+    # EMA chipke hone chahiye
+    if abs(ema9 - ema15) / c > 0.0005:
+        return None
+
+    body = abs(c - o)
+    rng = h - l
+    if rng == 0 or body / rng < 0.3:
+        return None
+
+    # BUY - 5 MIN Rejection
+    if l <= min(ema9, ema15) and c > max(ema9, ema15) and c > o:
+        if (min(o, c) - l) > body * 0.4:
+            return "BUY"
+    # SELL - 5 MIN Rejection
+    if h >= max(ema9, ema15) and c < min(ema9, ema15) and c < o:
+        if (h - max(o, c)) > body * 0.4:
+            return "SELL"
+    return None
+
+def check_result(df, direction):
+    # Abhi band hui candle = Trade wali candle
+    # df[-2] = band hui candle
+    last = df.iloc[-2]
+    o = float(last['Open']); c = float(last['Close'])
+    if direction == "BUY":
+        return "WIN" if c > o else "LOSS"
+    else:
+        return "WIN" if c < o else "LOSS"
+
+def main():
+    send_msg("✅ Bot Restart - FINAL VERSION\n📊 Sirf 5-MIN Rejection\n⏰ Sirf Fix Time :00, :05, :10...\n📈 Auto WIN / LOSS / MTG WIN")
+    print("Bot Started FINAL")
+
+    # Active trades: {pair: {direction, stage: '1st' or 'MTG', signal_time}}
+    active = {}
+    last_signal_time = {}
+
+    while True:
+        now = datetime.datetime.now()
+        # Sirf 5-min boundary pe
+        if now.minute % 5 == 0 and now.second < 12:
+            key = now.strftime("%H:%M")
+            print(f"--- Boundary {key} ---")
+
+            # 1. PEHLE PURANE TRADE KA RESULT CHECK KARO
+            for pair in list(active.keys()):
+                info = active[pair]
+                symbol = PAIRS[pair]
+                try:
+                    df = get_df(symbol)
+                    if df is None: continue
+                    result = check_result(df, info['direction'])
+                    direction = info['direction']
+
+                    if info['stage'] == '1st':
+                        if result == "WIN":
+                            send_msg(f"✅ {pair} 1st Trade WIN 🎉\n💰 Direct WIN, MTG Ki Zaroorat Nahi\n⏸️ Ab Ruko, Agle Signal Ka Wait Karo")
+                            del active[pair]
+                        else:
+                            # LOSS -> MTG bhejo
+                            send_msg(f"❌ {pair} 1st Trade LOSS\n⚠️ Ab 1 MTG Lelo SAME {direction}\n⏰ {key} se agle 5 min tak\n💰 Amount Double Karo")
+                            active[pair] = {'direction': direction, 'stage': 'MTG'}
+                    else: # MTG stage
+                        if result == "WIN":
+                            send_msg(f"✅ {pair} MTG WIN 🎉\n💰 1st Loss Cover + Profit Ho Gaya\n⏸️ Ab Ruko, Agle Signal Ka Wait Karo")
+                        else:
+                            send_msg(f"❌ {pair} MTG Bhi LOSS\n🛑 Is Pair Ko Chhod Do, 2 MTG Mat Lena\n⏸️ Agle Signal Ka Wait Karo")
+                        del active[pair]
+                except Exception as e:
+                    print(f"Result error {pair}: {e}")
+
+            # 2. AB NAYE SIGNAL CHECK KARO - Sirf jinka active trade nahi hai
+            for name, symbol in PAIRS.items():
+                if name in active:
+                    continue
+                try:
+                    df = get_df(symbol)
+                    if df is None: continue
+                    sig = check_5min_rejection(df)
+                    if sig and last_signal_time.get(name) != key:
+                        last_signal_time[name] = key
+                        end = (now + datetime.timedelta(minutes=5)).strftime("%I:%M %p")
+                        start = now.strftime("%I:%M %p")
+                        send_msg(f"🔥 EMA REJECTION {sig} - {name}\n⏰ {start} se {end} tak (5 MIN)\n📊 5-Min Candle pe Rejection Confirm Hai\n🎯 1st Trade Lo")
+                        active[name] = {'direction': sig, 'stage': '1st'}
+                        print(f"Signal {name} {sig}")
+                except Exception as e:
+                    print(f"Signal error {name}: {e}")
+
+            print("Sleeping till next 5-min...")
+            time.sleep(290)
+        else:
+            time.sleep(5)
+
+if __name__ == "__main__":
+    main()
