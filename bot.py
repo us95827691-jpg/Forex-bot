@@ -4,11 +4,29 @@ import time
 import requests
 import os
 import datetime
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 CHAT_ID = os.getenv("CHAT_ID")
+
+# --- Render ko khush karne ke liye Port wala jugaad ---
+# Web Service ko Port chahiye hota hai, isliye ek chota server chala dete hain
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running")
+    def log_message(self, format, *args):
+        return
+
+def run_server():
+    port = int(os.environ.get("PORT", 10000))
+    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+threading.Thread(target=run_server, daemon=True).start()
+# --- Port fix khatam ---
 
 PAIRS = {
     "EURUSD": "EURUSD=X",
@@ -48,12 +66,10 @@ def check_5min_rejection(df):
     body = abs(c - o)
     if body == 0:
         return None
-    # BUY - Pichhli RED + EMA ke NICHE, Ab wali GREEN + Lambi Wick + EMA ke UPAR
     lower_wick = min(o, c) - l
     if prev_c < prev_o and prev_c < prev_ema and c > o and l <= ema and c > ema:
         if lower_wick > body * 1.2:
             return "BUY"
-    # SELL - Ulta
     upper_wick = h - max(o, c)
     if prev_c > prev_o and prev_c > prev_ema and c < o and h >= ema and c < ema:
         if upper_wick > body * 1.2:
@@ -76,8 +92,8 @@ def wait_till_next_5min():
         time.sleep(2)
 
 def main():
-    send_msg("✅ Bot Restart - FINAL + IST TIME FIX\n📊 5-Min Wick Rejection\n⏰ Ab Time IST me, Sirf :00, :05, :10 pe")
-    print("Bot Started FINAL + IST")
+    send_msg("✅ Bot Restart - FINAL + PORT FIX\n📊 5-Min Wick Rejection\n⏰ IST Time, Sirf :00, :05, :10 pe")
+    print("Bot Started FINAL + PORT FIX")
     active = {}
     last_signal = {}
     while True:
@@ -94,14 +110,14 @@ def main():
                 direction = info['direction']
                 if info['stage'] == '1st':
                     if result == "WIN":
-                        send_msg(f"✅ {pair} 1st Trade WIN 🎉\n💰 Direct WIN, MTG Ki Zaroorat Nahi")
+                        send_msg(f"✅ {pair} 1st Trade WIN 🎉")
                         del active[pair]
                     else:
-                        send_msg(f"❌ {pair} 1st Trade LOSS\n⚠️ Ab 1 MTG Lelo SAME {direction}\n⏰ {key} se agle 5 min tak\n💰 Amount Double Karo")
+                        send_msg(f"❌ {pair} 1st Trade LOSS\n⚠️ Ab 1 MTG Lelo SAME {direction}\n⏰ {key} se agle 5 min tak")
                         active[pair] = {'direction': direction, 'stage': 'MTG'}
                 else:
                     if result == "WIN":
-                        send_msg(f"✅ {pair} MTG WIN 🎉\n💰 Loss Cover + Profit")
+                        send_msg(f"✅ {pair} MTG WIN 🎉")
                     else:
                         send_msg(f"❌ {pair} MTG Bhi LOSS\n🛑 Is Pair Ko Chhod Do")
                     del active[pair]
