@@ -1,4 +1,3 @@
-Flask
+flask
 yfinance
 requests
-curl_cffi
