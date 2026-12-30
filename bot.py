@@ -43,24 +43,19 @@ def get_signal(pair):
         lo = sum(losses) / 14 + 0.00001
         rs = g / lo
         rsi = 100 - (100 / (1 + rs))
-        price = c[-1]
-        last_o = o[-1]
-        last_c = c[-1]
-        last_h = h[-1]
-        last_l = l[-1]
-        prev_c = c[-2]
-        low_wick = min(last_o, last_c) - last_l
-        body = abs(last_c - last_o) + 0.00001
-        up_wick = last_h - max(last_o, last_c)
-        bull_rej = low_wick > body * 0.8 and last_c > last_o
-        bear_rej = up_wick > body * 0.8 and last_c < last_o
+        # SIRF BAND HUI CANDLE
+        last_o = o[-2]
+        last_c = c[-2]
+        last_h = h[-2]
+        last_l = l[-2]
+        price = c[-2]
         bull_low = 0
         bull_high = 0
         bear_low = 0
         bear_high = 0
         n = len(c)
         for k in range(8):
-            i = n - 11 + k
+            i = n - 12 + k
             if h[i] < l[i+2]:
                 bull_low = h[i]
                 bull_high = l[i+2]
@@ -71,16 +66,18 @@ def get_signal(pair):
         sell = False
         zone = ""
         rej = ""
+        # BUY: Low FVG ke andar gaya, Close FVG ke UPAR hua = Rejection
         if bull_low != 0:
-            if bull_low <= last_l <= bull_high and bull_rej:
+            if bull_low <= last_l <= bull_high and last_c > bull_high and last_c > last_o:
                 buy = True
                 zone = str(round(bull_low, 3)) + " - " + str(round(bull_high, 3))
-                rej = "Lower Wick Rejection"
+                rej = "FVG Rejection - Close Above FVG"
+        # SELL: High FVG ke andar gaya, Close FVG ke NEECHE hua = Rejection
         if bear_low != 0:
-            if bear_low <= last_h <= bear_high and bear_rej:
+            if bear_low <= last_h <= bear_high and last_c < bear_low and last_c < last_o:
                 sell = True
                 zone = str(round(bear_low, 3)) + " - " + str(round(bear_high, 3))
-                rej = "Upper Wick Rejection"
+                rej = "FVG Rejection - Close Below FVG"
         return [buy, sell, rsi, price, zone, rej]
     except:
         return [False, False, 50, 0, "", ""]
@@ -102,7 +99,7 @@ def check(pair, entry, is_buy):
             send("❌ LOSS ❌")
     except:
         pass
-send("✅ FVG Bot Started - LOOSE")
+send("✅ FVG Bot Started - REJECTION CLOSE")
 while True:
     try:
         for idx, pair in enumerate(PAIRS):
