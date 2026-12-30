@@ -43,8 +43,6 @@ def get_signal(pair):
         lo = sum(losses) / 14 + 0.00001
         rs = g / lo
         rsi = 100 - (100 / (1 + rs))
-        ema9 = sum(c[-9:]) / 9
-        ema21 = sum(c[-21:]) / 21
         price = c[-1]
         last_o = o[-1]
         last_c = c[-1]
@@ -54,8 +52,8 @@ def get_signal(pair):
         low_wick = min(last_o, last_c) - last_l
         body = abs(last_c - last_o) + 0.00001
         up_wick = last_h - max(last_o, last_c)
-        bull_rej = low_wick > body * 1.2 and last_c > last_o and last_c > prev_c
-        bear_rej = up_wick > body * 1.2 and last_c < last_o and last_c < prev_c
+        bull_rej = low_wick > body * 0.8 and last_c > last_o
+        bear_rej = up_wick > body * 0.8 and last_c < last_o
         bull_low = 0
         bull_high = 0
         bear_low = 0
@@ -74,12 +72,12 @@ def get_signal(pair):
         zone = ""
         rej = ""
         if bull_low != 0:
-            if bull_low <= last_l <= bull_high and bull_rej and ema9 > ema21 and 42 < rsi < 72:
+            if bull_low <= last_l <= bull_high and bull_rej:
                 buy = True
                 zone = str(round(bull_low, 3)) + " - " + str(round(bull_high, 3))
                 rej = "Lower Wick Rejection"
         if bear_low != 0:
-            if bear_low <= last_h <= bear_high and bear_rej and ema9 < ema21 and 28 < rsi < 58:
+            if bear_low <= last_h <= bear_high and bear_rej:
                 sell = True
                 zone = str(round(bear_low, 3)) + " - " + str(round(bear_high, 3))
                 rej = "Upper Wick Rejection"
@@ -104,7 +102,7 @@ def check(pair, entry, is_buy):
             send("❌ LOSS ❌")
     except:
         pass
-send("✅ FVG Bot Started - FIXED 2")
+send("✅ FVG Bot Started - LOOSE")
 while True:
     try:
         for idx, pair in enumerate(PAIRS):
@@ -123,11 +121,9 @@ while True:
             LAST[key] = True
             if len(LAST) > 20:
                 LAST.clear()
-            pwr = int(82 + abs(rsi - 50) / 1.2)
-            if pwr > 92:
-                pwr = 92
-            if pwr < 82:
-                continue
+            pwr = int(80 + abs(rsi - 50) / 2)
+            if pwr > 90:
+                pwr = 90
             now = datetime.now(IST)
             entry = (now + timedelta(minutes=1)).replace(second=0, microsecond=0)
             exit_t = entry + timedelta(minutes=1)
