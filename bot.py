@@ -15,6 +15,7 @@ threading.Thread(target=run_flask, daemon=True).start()
 PAIRS = ["CADJPY=X","CHFJPY=X","EURJPY=X","USDJPY=X"]
 NAMES = ["CADJPY","CHFJPY","EURJPY","USDJPY"]
 LAST = {}
+USED_FVG = set()
 def send(m):
     try:
         requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", data={"chat_id": CHAT_ID, "text": m}, timeout=10)
@@ -49,35 +50,52 @@ def get_signal(pair):
         last_h = h[-2]
         last_l = l[-2]
         price = c[-2]
-        bull_low = 0
-        bull_high = 0
-        bear_low = 0
-        bear_high = 0
+        bull_list = []
+        bear_list = []
         n = len(c)
-        for k in range(8):
-            i = n - 12 + k
+        # SAHI FVG - 3 candle, bada gap, badi body
+        for k in range(12):
+            i = n - 15 + k
+            if i < 2 or i+2 >= n-2:
+                continue
+            # Beech wali candle ki body
+            mid_body = abs(c[i+1] - o[i+1])
+            # Bullish FVG
             if h[i] < l[i+2]:
-                bull_low = h[i]
-                bull_high = l[i+2]
+                gap = l[i+2] - h[i]
+                if gap > 0.03 and mid_body > 0.02:
+                    bull_list.append((h[i], l[i+2]))
+            # Bearish FVG
             if l[i] > h[i+2]:
-                bear_high = h[i+2]
-                bear_low = l[i]
+                gap = l[i] - h[i+2]
+                if gap > 0.03 and mid_body > 0.02:
+                    bear_list.append((h[i+2], l[i]))
         buy = False
         sell = False
         zone = ""
         rej = ""
-        # BUY: Low FVG ke andar gaya, Close FVG ke UPAR hua = Rejection
-        if bull_low != 0:
-            if bull_low <= last_l <= bull_high and last_c > bull_high and last_c > last_o:
+        # BUY - FVG me ghusa, upar band hua, RSI 70 se kam
+        for bl, bh in bull_list:
+            key = pair + "_" + str(round(bl,3)) + "_" + str(round(bh,3))
+            if key in USED_FVG:
+                continue
+            if bl <= last_l <= bh and last_c > bh and last_c > last_o and rsi < 70:
                 buy = True
-                zone = str(round(bull_low, 3)) + " - " + str(round(bull_high, 3))
-                rej = "FVG Rejection - Close Above FVG"
-        # SELL: High FVG ke andar gaya, Close FVG ke NEECHE hua = Rejection
-        if bear_low != 0:
-            if bear_low <= last_h <= bear_high and last_c < bear_low and last_c < last_o:
+                zone = str(round(bl,3)) + " - " + str(round(bh,3))
+                rej = "Real FVG Rejection - Close Above"
+                USED_FVG.add(key)
+                break
+        # SELL - FVG me ghusa, neeche band hua, RSI 30 se zyada
+        for bh2, bl2 in bear_list:
+            key = pair + "_" + str(round(bh2,3)) + "_" + str(round(bl2,3))
+            if key in USED_FVG:
+                continue
+            if bh2 <= last_h <= bl2 and last_c < bh2 and last_c < last_o and rsi > 30:
                 sell = True
-                zone = str(round(bear_low, 3)) + " - " + str(round(bear_high, 3))
-                rej = "FVG Rejection - Close Below FVG"
+                zone = str(round(bh2,3)) + " - " + str(round(bl2,3))
+                rej = "Real FVG Rejection - Close Below"
+                USED_FVG.add(key)
+                break
         return [buy, sell, rsi, price, zone, rej]
     except:
         return [False, False, 50, 0, "", ""]
@@ -99,7 +117,7 @@ def check(pair, entry, is_buy):
             send("❌ LOSS ❌")
     except:
         pass
-send("✅ FVG Bot Started - REJECTION CLOSE")
+send("✅ FVG Bot Started - REAL FVG FIXED")
 while True:
     try:
         for idx, pair in enumerate(PAIRS):
@@ -129,7 +147,7 @@ while True:
             if sell:
                 act = "🔴 SELL"
                 pc = "🔽 PUT"
-            msg = act + " " + NAMES[idx] + " (1 MIN)\n" + pc + " - " + str(pwr) + "% Accurate\n\nEntry: " + entry.strftime('%I:%M %p') + "\nExit: " + exit_t.strftime('%I:%M %p') + "\nRSI: " + str(round(rsi, 1)) + " | FVG: " + zone + "\n" + rej + "\n\nFVG + Rejection - " + entry.strftime('%d %b %I:%M %p IST')
+            msg = act + " " + NAMES[idx] + " (1 MIN)\n" + pc + " - " + str(pwr) + "% Accurate\n\nEntry: " + entry.strftime('%I:%M %p') + "\nExit: " + exit_t.strftime('%I:%M %p') + "\nRSI: " + str(round(rsi, 1)) + " | FVG: " + zone + "\n" + rej + "\n\nReal FVG + Rejection - " + entry.strftime('%d %b %I:%M %p IST')
             send(msg)
             threading.Thread(target=check, args=(pair, price, buy), daemon=True).start()
             time.sleep(30)
